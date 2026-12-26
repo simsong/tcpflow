@@ -27,7 +27,8 @@ SH_TESTS = test-wifi-bounds.sh \
     test-mac.sh \
     test-index-rewrite.sh \
     test-findx.sh \
-    test-k-linktype.sh
+    test-k-linktype.sh \
+    test-linktypes.sh
 
 EXTRA_DIST = $(SH_TESTS) \
     test-wifi-bounds.py \
@@ -41,8 +42,11 @@ EXTRA_DIST = $(SH_TESTS) \
     bug7.pcap \
     bug8.pcap \
     flow_test.pcap \
+    linux-sll2.pcap \
     local.pcap \
     local2.pcap \
+    raw-ipv4.pcap \
+    raw-ipv6.pcap \
     simson.pcap \
     test-gzip.pcap \
     test1-80-50955.pcap \

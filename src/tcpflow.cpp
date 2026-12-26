@@ -601,16 +601,20 @@ static int process_infile(tcpdemux &demux,const std::string &expression,std::str
 
     DEBUG(20) ("filter expression: '%s'",expression.c_str());
 
-    /* install the filter expression in libpcap */
-    struct bpf_program	fcode;
-    if (pcap_compile(pd, &fcode, expression.c_str(), 1, 0) < 0){
-	die("%s", pcap_geterr(pd));
-    }
+    /* install the filter expression in libpcap. Without one there is nothing to
+     * compile, and the libpcap of OpenBSD can't do it for a link type it doesn't know.
+     */
+    if (expression.size() > 0){
+	struct bpf_program	fcode;
+	if (pcap_compile(pd, &fcode, expression.c_str(), 1, 0) < 0){
+	    die("%s", pcap_geterr(pd));
+	}
 
-    int filter_status = pcap_setfilter(pd, &fcode);
-    pcap_freecode(&fcode);
-    if (filter_status < 0){
-	die("%s", pcap_geterr(pd));
+	int filter_status = pcap_setfilter(pd, &fcode);
+	pcap_freecode(&fcode);
+	if (filter_status < 0){
+	    die("%s", pcap_geterr(pd));
+	}
     }
 
     /* initialize our flow state structures */

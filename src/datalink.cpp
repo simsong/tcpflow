@@ -263,10 +263,22 @@ void dl_ppp(u_char *user, const struct pcap_pkthdr *h, const u_char *p)
 }
 
 
-#ifdef DLT_LINUX_SLL
-#define SLL_HDR_LEN       16
+/* Linux cooked captures, made with "tcpdump -i any". The protocol is in the
+ * last two bytes of the 16-byte v1 header and in the first two bytes of the
+ * 20-byte v2 header, which tcpdump writes by default since version 4.99.
+ */
+#define SLL_HDR_LEN         16
+#define SLL_PROTOCOL        14
+#define SLL2_HDR_LEN        20
+#define SLL2_PROTOCOL       0
 
-#define SLL_ADDRLEN 8
+/* Not every system defines these, but the files can come from another one */
+#ifndef DLT_LINUX_SLL
+#define DLT_LINUX_SLL       113
+#endif
+#ifndef DLT_LINUX_SLL2
+#define DLT_LINUX_SLL2      276
+#endif
 
 #ifndef ETHERTYPE_MPLS
 #define ETHERTYPE_MPLS      0x8847
@@ -275,8 +287,8 @@ void dl_ppp(u_char *user, const struct pcap_pkthdr *h, const u_char *p)
 #define ETHERTYPE_MPLS_MULTI    0x8848
 #endif
 
-#pragma GCC diagnostic ignored "-Wcast-align"
-void dl_linux_sll(u_char *user, const struct pcap_pkthdr *h, const u_char *p)
+static void linux_cooked(int dlt, u_int hdr_len, u_int protocol_offset,
+                         const struct pcap_pkthdr *h, const u_char *p)
 {
     u_int caplen = h->caplen;
     u_int length = h->len;
@@ -286,38 +298,39 @@ void dl_linux_sll(u_char *user, const struct pcap_pkthdr *h, const u_char *p)
 		  caplen, length);
     }
 
-    if (caplen < SLL_HDR_LEN) {
+    if (caplen < hdr_len) {
 	DEBUG(6) ("warning: received incomplete Linux cooked frame");
 	return;
     }
 
-    struct _sll_header {
-        u_int16_t   sll_pkttype;    /* packet type */
-        u_int16_t   sll_hatype; /* link-layer address type */
-        u_int16_t   sll_halen;  /* link-layer address length */
-        u_int8_t    sll_addr[SLL_ADDRLEN];  /* link-layer address */
-        u_int16_t   sll_protocol;   /* protocol */
-    };
-
-    _sll_header *sllp = (_sll_header*)p;
+    u_int protocol = (p[protocol_offset] << 8) | p[protocol_offset + 1];
     u_int mpls_sz = 0;
-    if (ntohs(sllp->sll_protocol) == ETHERTYPE_MPLS) {
+    if (protocol == ETHERTYPE_MPLS) {
         // unwind MPLS stack
         do {
-            if(caplen < SLL_HDR_LEN + mpls_sz + 4){
+            if(caplen < hdr_len + mpls_sz + 4){
                 DEBUG(6) ("warning: MPLS stack overrun");
                 return;
             }
             mpls_sz += 4;
             caplen -= 4;
-        } while ((p[SLL_HDR_LEN + mpls_sz - 2] & 1) == 0 );
+        } while ((p[hdr_len + mpls_sz - 2] & 1) == 0 );
     }
 
     struct timeval tv;
-    be13::packet_info pi(DLT_LINUX_SLL,h,p,tvshift(tv,h->ts),p + SLL_HDR_LEN + mpls_sz, caplen - SLL_HDR_LEN);
+    be13::packet_info pi(dlt,h,p,tvshift(tv,h->ts),p + hdr_len + mpls_sz, caplen - hdr_len);
     be13::plugin::process_packet(pi);
 }
-#endif
+
+void dl_linux_sll(u_char *user, const struct pcap_pkthdr *h, const u_char *p)
+{
+    linux_cooked(DLT_LINUX_SLL, SLL_HDR_LEN, SLL_PROTOCOL, h, p);
+}
+
+void dl_linux_sll2(u_char *user, const struct pcap_pkthdr *h, const u_char *p)
+{
+    linux_cooked(DLT_LINUX_SLL2, SLL2_HDR_LEN, SLL2_PROTOCOL, h, p);
+}
 
 #ifndef DLT_IEEE802_11_RADIO
 #define DLT_IEEE802_11_RADIO    127  /* 802.11 plus radiotap radio header */
@@ -336,15 +349,17 @@ dlt_handler_t handlers[] = {
     { dl_raw,      12 },
     { dl_raw,      14 },
     { dl_raw,     101 },
+/* LINKTYPE_IPV4 and LINKTYPE_IPV6: raw IP packets of one version */
+    { dl_raw,     228 },
+    { dl_raw,     229 },
     { dl_ethernet, DLT_EN10MB },
     { dl_ethernet, DLT_IEEE802 },
     { dl_ppp,           DLT_PPP },
 #ifdef DLT_PPP_ETHER
     { dl_ppp_ether,     DLT_PPP_ETHER },
 #endif
-#ifdef DLT_LINUX_SLL
     { dl_linux_sll,        DLT_LINUX_SLL },
-#endif
+    { dl_linux_sll2,       DLT_LINUX_SLL2 },
 #if defined(USE_WIFI) && !defined(WIN32)
     { dl_ieee802_11,       DLT_IEEE802_11 },
     { dl_ieee802_11_radio, DLT_IEEE802_11_RADIO },
